@@ -114,12 +114,14 @@ export class RelayDiscoveryService {
       this.cachedManifest = manifest.relays;
       this.cachedAt = Date.now();
 
-      await redis.set(
-        REDIS_MANIFEST_KEY,
-        JSON.stringify(manifest.relays),
-        "PX",
-        CACHE_TTL.RELAYS_MANIFEST,
-      );
+      if (redis.status === "ready") {
+        await redis.set(
+          REDIS_MANIFEST_KEY,
+          JSON.stringify(manifest.relays),
+          "PX",
+          CACHE_TTL.RELAYS_MANIFEST,
+        );
+      }
 
       logger
         .withMetadata({ count: manifest.relays.length })
@@ -190,6 +192,7 @@ export class RelayDiscoveryService {
 
   private async loadManifestFromRedis(): Promise<RelaysManifestEntry[] | null> {
     try {
+      if (redis.status !== "ready") return null;
       const raw = await redis.get(REDIS_MANIFEST_KEY);
       if (!raw) return null;
       return JSON.parse(raw) as RelaysManifestEntry[];
@@ -201,6 +204,7 @@ export class RelayDiscoveryService {
 
   private async readHealth(relayUrl: string): Promise<StoredHealth | null> {
     try {
+      if (redis.status !== "ready") return null;
       const raw = await redis.get(this.healthKey(relayUrl));
       if (!raw) return null;
       return JSON.parse(raw) as StoredHealth;
