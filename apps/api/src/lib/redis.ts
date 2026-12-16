@@ -45,7 +45,6 @@ export const redisPublisher = new IORedis(
 
 redis.on("error", (error) => {
   logger.withError(error).error("Redis error");
-  process.exit(1);
 });
 
 redis.on("connect", () => {

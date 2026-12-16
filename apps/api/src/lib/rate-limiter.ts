@@ -1,3 +1,4 @@
+import { logger } from "./logger";
 import { redis } from "./redis";
 
 interface RateLimitConfig {
@@ -25,25 +26,44 @@ export async function checkRateLimit(
 ): Promise<RateLimitResult> {
   const redisKey = `rate_limit:${key}`;
 
-  const [current, ttl] = await redis.rateLimit(redisKey, config.windowSeconds);
+  try {
+    if (redis.status !== "ready") {
+      throw new Error(`Redis client not ready (status: ${redis.status})`);
+    }
+    const [current, ttl] = await redis.rateLimit(
+      redisKey,
+      config.windowSeconds,
+    );
 
-  const resetSeconds = ttl > 0 ? ttl : config.windowSeconds;
+    const resetSeconds = ttl > 0 ? ttl : config.windowSeconds;
 
-  if (current > config.maxRequests) {
+    if (current > config.maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSeconds,
+        retryAfterSeconds: resetSeconds,
+      };
+    }
+
     return {
-      allowed: false,
-      remaining: 0,
+      allowed: true,
+      remaining: config.maxRequests - current,
       resetSeconds,
-      retryAfterSeconds: resetSeconds,
+      retryAfterSeconds: 0,
+    };
+  } catch (error) {
+    logger
+      .withError(error)
+      .warn("Redis unavailable during rate limit check, allowing request");
+
+    return {
+      allowed: true,
+      remaining: config.maxRequests,
+      resetSeconds: config.windowSeconds,
+      retryAfterSeconds: 0,
     };
   }
-
-  return {
-    allowed: true,
-    remaining: config.maxRequests - current,
-    resetSeconds,
-    retryAfterSeconds: 0,
-  };
 }
 
 const DISTINCT_LIMIT_SCRIPT = `
@@ -66,13 +86,24 @@ export async function checkDistinctLimit(
   config: { maxDistinct: number; windowSeconds: number },
   ids: readonly string[],
 ): Promise<boolean> {
-  const allowed = await redis.eval(
-    DISTINCT_LIMIT_SCRIPT,
-    1,
-    `rate_limit:distinct:${key}`,
-    config.windowSeconds,
-    config.maxDistinct,
-    ...new Set(ids),
-  );
-  return allowed === 1;
+  try {
+    if (redis.status !== "ready") {
+      throw new Error(`Redis client not ready (status: ${redis.status})`);
+    }
+    const allowed = await redis.eval(
+      DISTINCT_LIMIT_SCRIPT,
+      1,
+      `rate_limit:distinct:${key}`,
+      config.windowSeconds,
+      config.maxDistinct,
+      ...new Set(ids),
+    );
+    return allowed === 1;
+  } catch (error) {
+    logger
+      .withError(error)
+      .warn("Redis unavailable during distinct limit check, allowing request");
+
+    return true;
+  }
 }

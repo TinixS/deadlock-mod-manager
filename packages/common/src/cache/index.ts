@@ -65,7 +65,7 @@ export const createRedisCache = (
   options?: { ttl?: number; onError?: (error: Error | string) => void },
 ): Cache => {
   const ttl = options?.ttl ?? DEFAULT_CACHE_TTL;
-  const redisStore = createKeyv(redisUrl);
+  const redisStore = createKeyv(redisUrl, { connectionTimeout: 500 });
   if (options?.onError) {
     redisStore.on("error", options.onError);
   }

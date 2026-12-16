@@ -26,6 +26,14 @@ export class HealthService {
   }
 
   async checkRedis(): Promise<RedisHealth> {
+    if (redis.status !== "ready") {
+      return {
+        alive: false,
+        configured: true,
+        error: `Redis client not ready (status: ${redis.status})`,
+      };
+    }
+
     try {
       const pong = await redis.ping();
       if (pong !== "PONG") {
@@ -49,7 +57,7 @@ export class HealthService {
       this.checkRedis(),
     ]);
 
-    const healthy = dbHealth.alive && redisHealth.alive;
+    const healthy = dbHealth.alive;
 
     return {
       status: healthy ? "ok" : "degraded",
